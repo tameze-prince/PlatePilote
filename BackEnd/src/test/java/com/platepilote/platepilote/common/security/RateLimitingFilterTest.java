@@ -1,10 +1,10 @@
 package com.platepilote.platepilote.common.security;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.mock.web.MockFilterChain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -46,14 +46,18 @@ class RateLimitingFilterTest {
     void doesNotRateLimitNonAuthenticationEndpoints() throws Exception {
         RateLimitingFilter filter = filterWithLimit(1, "");
 
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setRequestURI("/api/v1/recipes/public");
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockHttpServletRequest first = new MockHttpServletRequest();
+        first.setRequestURI("/api/v1/recipes/public");
+        MockHttpServletResponse firstResponse = new MockHttpServletResponse();
+        filter.doFilter(first, firstResponse, new MockFilterChain());
 
-        filter.doFilter(request, response, new MockFilterChain());
-        filter.doFilter(request, response, new MockFilterChain());
+        MockHttpServletRequest second = new MockHttpServletRequest();
+        second.setRequestURI("/api/v1/recipes/public");
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        filter.doFilter(second, secondResponse, new MockFilterChain());
 
-        assertEquals(200, response.getStatus());
+        assertEquals(200, firstResponse.getStatus());
+        assertEquals(200, secondResponse.getStatus());
     }
 
     private RateLimitingFilter filterWithLimit(int maxRequests, String trustedProxies) {
