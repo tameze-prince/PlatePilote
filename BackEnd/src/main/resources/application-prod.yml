@@ -6,6 +6,12 @@
 # ══════════════════════════════════════════════════════════════
 
 spring:
+  # Keep interactive API documentation unavailable on public production deployments.
+  springdoc:
+    api-docs:
+      enabled: false
+    swagger-ui:
+      enabled: false
   jpa:
     hibernate:
       ddl-auto: validate
