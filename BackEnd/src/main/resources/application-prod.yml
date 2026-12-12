@@ -26,7 +26,9 @@ spring:
 
   data:
     redis:
-      host: ${REDIS_HOST:localhost}
+      # Redis is mandatory when the production cache is enabled. Do not silently
+      # fall back to localhost inside a cloud container.
+      host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       ssl:
@@ -53,7 +55,8 @@ spring:
             enabled: true
 
 server:
-  port: 8080
+  # Cloud Run and compatible platforms inject PORT. Keep 8080 as local default.
+  port: ${PORT:8080}
   compression:
     enabled: true
     mime-types: application/json,application/xml,text/html,text/plain
@@ -69,12 +72,13 @@ app:
       region: ${R2_REGION:auto}
       access-key: ${R2_ACCESS_KEY}
       secret-key: ${R2_SECRET_KEY}
-      bucket: ${R2_BUCKET:platepilote-images}
-      public-url-template: ${R2_PUBLIC_URL_TEMPLATE:https://pub-{hash}.r2.dev}
+      bucket: ${R2_BUCKET:mes-recettes-images}
+      public-url-template: ${R2_PUBLIC_URL_TEMPLATE}
   rate-limit:
     max-requests: ${RATE_LIMIT_MAX_REQUESTS:100}
     window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
     max-tracked-clients: ${RATE_LIMIT_MAX_TRACKED_CLIENTS:10000}
+    # Keep empty until the actual trusted proxy chain has been verified.
     trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
@@ -85,10 +89,12 @@ app:
     free-trial-days: ${BILLING_FREE_TRIAL_DAYS:30}
     past-due-grace-days: ${BILLING_PAST_DUE_GRACE_DAYS:3}
     stripe:
-      secret-key: ${STRIPE_SECRET_KEY}
-      webhook-secret: ${STRIPE_WEBHOOK_SECRET}
-      monthly-price-id: ${STRIPE_PRICE_MONTHLY}
-      yearly-price-id: ${STRIPE_PRICE_YEARLY}
+      # Empty values keep the app bootable before Stripe is provisioned.
+      # StripeBillingProvider rejects billing operations until configured.
+      secret-key: ${STRIPE_SECRET_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      monthly-price-id: ${STRIPE_PRICE_MONTHLY:}
+      yearly-price-id: ${STRIPE_PRICE_YEARLY:}
       success-url: ${STRIPE_SUCCESS_URL:https://platepilote.com/billing/success}
       cancel-url: ${STRIPE_CANCEL_URL:https://platepilote.com/billing/cancel}
       portal-return-url: ${STRIPE_PORTAL_RETURN_URL:https://platepilote.com/settings/billing}

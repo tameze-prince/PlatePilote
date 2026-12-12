@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme/app_animations.dart';
 import 'explain_step.dart';
 import 'payment_step.dart';
 import 'pick_plan_step.dart';
@@ -31,6 +32,8 @@ class _PremiumFunnelScreenState extends ConsumerState<PremiumFunnelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+
     // Synchronise la position de la PageView avec l'étape courante du provider.
     ref.listen<PremiumFunnelState>(premiumFunnelProvider, (prev, next) {
       final prevIdx = _indexOf(prev?.currentStep);
@@ -38,8 +41,11 @@ class _PremiumFunnelScreenState extends ConsumerState<PremiumFunnelScreen> {
       if (prevIdx != nextIdx && _pageController.hasClients) {
         _pageController.animateToPage(
           nextIdx,
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
+          duration: AppAnimations.effective(
+            AppAnimations.medium,
+            reduced: reduceMotion,
+          ),
+          curve: AppAnimations.effectiveCurve(reduced: reduceMotion),
         );
       }
     });

@@ -45,10 +45,14 @@ jobs:
           flutter-version: '3.47.9'
           cache: true
 
-      - name: Validate release configuration
+      - name: Validate release ref and configuration
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "branch" && "$GITHUB_REF_NAME" != "release/production-readiness" ]]; then
+            echo "::error::Manual Android release builds are only allowed from release/production-readiness. Use a v* tag for a tagged release."
+            exit 1
+          fi
           [[ -n "$PLATEPILOT_API_BASE_URL" ]] || { echo "Missing repository variable PLATEPILOT_API_BASE_URL"; exit 1; }
           [[ "$PLATEPILOT_API_BASE_URL" == https://* ]] || { echo "Release API URL must use HTTPS"; exit 1; }
           [[ -n "$ANDROID_KEYSTORE_BASE64" ]] || { echo "Missing secret ANDROID_KEYSTORE_BASE64"; exit 1; }
@@ -83,18 +87,22 @@ jobs:
       - name: Run tests
         run: flutter test --no-pub
 
-      - name: Configure Android upload signing
+      - name: Configure and validate Android upload signing
         shell: bash
         run: |
           set -euo pipefail
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          chmod 600 android/upload-keystore.jks
+          keytool -list -keystore android/upload-keystore.jks \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
           cat > android/key.properties <<EOF
           storeFile=../upload-keystore.jks
           storePassword=$ANDROID_KEYSTORE_PASSWORD
           keyPassword=$ANDROID_KEY_PASSWORD
           keyAlias=$ANDROID_KEY_ALIAS
           EOF
-          chmod 600 android/upload-keystore.jks android/key.properties
+          chmod 600 android/key.properties
 
       - name: Resolve Android version
         id: version
@@ -137,10 +145,22 @@ jobs:
           set -euo pipefail
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          for apk in build/app/outputs/flutter-apk/*.apk; do
+          shopt -s nullglob
+          apks=(build/app/outputs/flutter-apk/*.apk)
+          aab=build/app/outputs/bundle/release/app.aab
+          [[ "${#apks[@]}" -gt 0 ]] || { echo "No release APKs were produced"; exit 1; }
+          [[ -f "$aab" ]] || { echo "No release App Bundle was produced"; exit 1; }
+          for apk in "${apks[@]}"; do
             "$APKSIGNER" verify --verbose "$apk"
           done
-          sha256sum build/app/outputs/flutter-apk/*.apk build/app/outputs/bundle/release/*.aab > build/app/outputs/SHA256SUMS.txt
+          jarsigner -verify "$aab" >/dev/null
+          sha256sum "${apks[@]}" "$aab" > build/app/outputs/SHA256SUMS.txt
+
+      - name: Remove signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f android/upload-keystore.jks android/key.properties
 
       - name: Upload signed release artifacts
         uses: actions/upload-artifact@v4
