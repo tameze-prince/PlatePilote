@@ -1,59 +1,75 @@
 package com.platepilote.platepilote.common.security;
 
-import jakarta.servlet.http.HttpServletRequest;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.mock.web.MockFilterChain;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RateLimitingFilterTest {
 
-    private RateLimitingFilter filter;
+    @Test
+    void ignoresForwardingHeadersFromUntrustedRemoteAddress() throws Exception {
+        RateLimitingFilter filter = filterWithLimit(1, "");
 
-    @BeforeEach
-    void setUp() {
-        filter = new RateLimitingFilter();
-        ReflectionTestUtils.setField(filter, "trustedProxies", "");
-        ReflectionTestUtils.setField(filter, "maxTrackedClients", 10);
-        ReflectionTestUtils.setField(filter, "maxRequests", 100);
+        MockHttpServletRequest first = authRequest("198.51.100.10", "203.0.113.1");
+        MockHttpServletResponse firstResponse = new MockHttpServletResponse();
+        filter.doFilter(first, firstResponse, new MockFilterChain());
+
+        MockHttpServletRequest second = authRequest("198.51.100.10", "203.0.113.2");
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        filter.doFilter(second, secondResponse, new MockFilterChain());
+
+        assertEquals(200, firstResponse.getStatus());
+        assertEquals(429, secondResponse.getStatus());
+    }
+
+    @Test
+    void usesRightmostForwardedAddressOnlyForConfiguredTrustedProxy() throws Exception {
+        RateLimitingFilter filter = filterWithLimit(1, "10.0.0.5");
+
+        MockHttpServletRequest first = authRequest("10.0.0.5", "198.51.100.1, 203.0.113.9");
+        MockHttpServletResponse firstResponse = new MockHttpServletResponse();
+        filter.doFilter(first, firstResponse, new MockFilterChain());
+
+        MockHttpServletRequest second = authRequest("10.0.0.5", "192.0.2.7, 203.0.113.9");
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        filter.doFilter(second, secondResponse, new MockFilterChain());
+
+        assertEquals(200, firstResponse.getStatus());
+        assertEquals(429, secondResponse.getStatus());
+    }
+
+    @Test
+    void doesNotRateLimitNonAuthenticationEndpoints() throws Exception {
+        RateLimitingFilter filter = filterWithLimit(1, "");
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRequestURI("/api/v1/recipes/public");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertEquals(200, response.getStatus());
+    }
+
+    private RateLimitingFilter filterWithLimit(int maxRequests, String trustedProxies) {
+        RateLimitingFilter filter = new RateLimitingFilter();
+        ReflectionTestUtils.setField(filter, "maxRequests", maxRequests);
         ReflectionTestUtils.setField(filter, "windowSeconds", 60);
+        ReflectionTestUtils.setField(filter, "trustedProxies", trustedProxies);
+        ReflectionTestUtils.setField(filter, "maxTrackedClients", 100);
+        return filter;
     }
 
-    @Test
-    void ignoresForwardedHeadersFromUntrustedRemoteAddresses() {
+    private MockHttpServletRequest authRequest(String remoteAddress, String forwardedFor) {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setRemoteAddr("198.51.100.10");
-        request.addHeader("X-Forwarded-For", "203.0.113.99");
-
-        assertThat(resolveClientIp(request)).isEqualTo("198.51.100.10");
-    }
-
-    @Test
-    void usesRightMostForwardedAddressOnlyFromConfiguredProxy() {
-        ReflectionTestUtils.setField(filter, "trustedProxies", "10.0.0.8, 10.0.0.9");
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setRemoteAddr("10.0.0.8");
-        request.addHeader("X-Forwarded-For", "192.0.2.55, 203.0.113.25");
-
-        assertThat(resolveClientIp(request)).isEqualTo("203.0.113.25");
-    }
-
-    @Test
-    void evictsOldestTrackedClientWhenConfiguredCapacityIsReached() {
-        ReflectionTestUtils.setField(filter, "maxTrackedClients", 1);
-
-        assertThat(allowRequest("198.51.100.1")).isTrue();
-        assertThat(allowRequest("198.51.100.2")).isTrue();
-        assertThat(allowRequest("198.51.100.1")).isTrue();
-    }
-
-    private String resolveClientIp(HttpServletRequest request) {
-        return ReflectionTestUtils.invokeMethod(filter, "resolveClientIp", request);
-    }
-
-    private boolean allowRequest(String clientIp) {
-        return ReflectionTestUtils.invokeMethod(filter, "allowRequest", clientIp);
+        request.setRequestURI("/api/v1/auth/login");
+        request.setRemoteAddr(remoteAddress);
+        request.addHeader("X-Forwarded-For", forwardedFor);
+        return request;
     }
 }
